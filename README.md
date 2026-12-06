@@ -38,66 +38,61 @@ origin is in the list still get the pixel but are not logged. Requests with no
 `Referer` are always logged. Because `Referer` is forgeable, this filter can only
 hide hits, never add them: treat it as a volume control, not a security control.
 
-## Setup
+## Setup (Cloudflare + GitHub Actions)
 
-Prerequisites: a Cloudflare account with Workers enabled, and either `wrangler`
-locally (Node 22+) or the CI path below.
+This is the intended path. Nothing needs to run on your machine: CI applies the
+schema and deploys.
 
-1. **Install**
-   ```
-   npm install
-   ```
-2. **Create the database** (once) and note the returned id:
-   ```
-   npm run db:create
-   ```
-   Keep the placeholder `database_id` committed in `wrangler.toml`. CI fills in
-   the real id from a repository variable (see below). For `--remote` commands
-   or a deploy from your own machine, put the id in temporarily, and don't
-   commit it.
-3. **Create the table** — locally and remotely are separate databases:
-   ```
-   npm run db:migrate            # local dev DB
-   npm run db:migrate:remote     # real Cloudflare DB
-   ```
-4. **Run locally**
-   ```
-   npm run dev
-   ```
-   `request.cf.*` fields are empty under plain `wrangler dev`; use
-   `wrangler dev --remote` to see them.
-5. **Deploy**
-   ```
-   npm run deploy
-   ```
+1. **Create the D1 database** in the Cloudflare dashboard (Storage & Databases →
+   D1 → Create), named `aitm-canary-worker`, and copy its database id. (With
+   Node available, `npx wrangler d1 create aitm-canary-worker` does the same.)
+2. **Create an API token** scoped to **Account › Workers Scripts: Edit** and
+   **Account › D1: Edit** only, never a global key. Note your account id from
+   the dashboard.
+3. **Add them to the GitHub repo** (Settings → Secrets and variables → Actions):
+   - Secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`
+   - Variable: `D1_DATABASE_ID`, the id from step 1. CI writes it into
+     `wrangler.toml` in place of the committed placeholder, and fails early if
+     it is unset. Keep the placeholder committed.
+4. **Push to `main`**, or run the workflow manually. `.github/workflows/deploy.yml`
+   applies any pending migrations to the remote database, then deploys.
+5. **Check it works**: request `https://<name>.<your-subdomain>.workers.dev/test.gif`,
+   where `<name>` is the `name` in `wrangler.toml`, then read the `hits` table
+   (below).
 
 ## Reading captured hits
 
 The Worker has no read endpoint: every path serves the pixel and logs a row, so
 capture data (IPs, user agents) is never exposed over HTTP. Query D1 directly,
-either in the Cloudflare dashboard (D1 → Console) or with wrangler. For wrangler
-on your own machine, copy `.env.example` to `.env` and fill in a read-only token
-(CI does not use this file):
+in the Cloudflare dashboard (D1 → your database → Console):
+
+```
+SELECT * FROM hits ORDER BY id DESC LIMIT 20;
+```
+
+Or with wrangler from your own machine (see Local development):
 
 ```
 wrangler d1 execute aitm-canary-worker --remote --command "SELECT * FROM hits ORDER BY id DESC LIMIT 20"
 ```
 
-## Deploying from GitHub (CI)
+## Local development (optional)
 
-`.github/workflows/deploy.yml` deploys on push to `main`. Add these repository
-secrets:
+Needs Node 22+. The local dev database is separate from the remote one.
 
-- `CLOUDFLARE_API_TOKEN` — scoped to **Workers Scripts: Edit** and **D1: Edit**
-  only, never a global key.
-- `CLOUDFLARE_ACCOUNT_ID`
+```
+npm install
+npm run db:migrate     # create the table in the local dev DB
+npm run dev
+```
 
-And this repository variable (Settings → Secrets and variables → Actions →
-Variables):
+`request.cf.*` fields are empty under plain `wrangler dev`; use
+`wrangler dev --remote` to see them.
 
-- `D1_DATABASE_ID` — the id from `npm run db:create`. Before running wrangler,
-  CI writes it into `wrangler.toml` in place of the placeholder. The workflow
-  fails early if it is unset.
+For `--remote` commands or a deploy from your own machine instead of CI: copy
+`.env.example` to `.env` and fill in a token scoped to the task (read-only for
+queries), and put the real `database_id` in `wrangler.toml` temporarily. Don't
+commit it. Then `npm run db:migrate:remote` and `npm run deploy` work as CI does.
 
 ## Notes
 
