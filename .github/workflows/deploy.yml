@@ -15,16 +15,16 @@ jobs:
           node-version: 22
       - run: npm install
       # wrangler.toml carries a placeholder; inject the real D1 id from a
-      # repository variable so it never needs to be committed.
+      # repository secret so it never appears in the repo or in logs.
       - name: Set D1 database id
         env:
-          D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
+          D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
         run: |
           if [ -z "$D1_DATABASE_ID" ]; then
-            echo "::error::Repository variable D1_DATABASE_ID is not set"
+            echo "::error::Repository secret D1_DATABASE_ID is not set"
             exit 1
           fi
-          sed -i "s/SET_BY_CI_FROM_VARS_D1_DATABASE_ID/$D1_DATABASE_ID/" wrangler.toml
+          sed -i "s/SET_BY_CI_FROM_SECRET_D1_DATABASE_ID/$D1_DATABASE_ID/" wrangler.toml
           grep -q "database_id = \"$D1_DATABASE_ID\"" wrangler.toml
       # Apply any pending D1 migrations to the remote database, then deploy.
       - name: Apply migrations (remote)

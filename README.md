@@ -50,10 +50,11 @@ schema and deploys.
    **Account › D1: Edit** only, never a global key. Note your account id from
    the dashboard.
 3. **Add them to the GitHub repo** (Settings → Secrets and variables → Actions):
-   - Secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`
-   - Variable: `D1_DATABASE_ID`, the id from step 1. CI writes it into
+   - Secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and `D1_DATABASE_ID`
+     (the id from step 1). CI writes the id into
      `wrangler.toml` in place of the committed placeholder, and fails early if
-     it is unset. Keep the placeholder committed.
+     it is unset. As a secret it is masked in the public run logs. Keep the
+     placeholder committed.
 4. **Push to `main`**, or run the workflow manually. `.github/workflows/deploy.yml`
    applies any pending migrations to the remote database, then deploys.
 5. **Check it works**: request `https://<name>.<your-subdomain>.workers.dev/test.gif`,
