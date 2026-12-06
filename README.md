@@ -61,6 +61,67 @@ schema and deploys.
    where `<name>` is the `name` in `wrangler.toml`, then read the `hits` table
    (below).
 
+## What gets created, and by what
+
+| Thing | Created by | When |
+|---|---|---|
+| D1 database | You, in the dashboard (setup step 1) | Once, before the first run. The migration step fails if it is missing. |
+| `workers.dev` subdomain | You, once per Cloudflare account | Before the first deploy, if the account has never used Workers. Opening **Workers & Pages** in the dashboard prompts for it; CI cannot answer the prompt. |
+| `hits` table | CI, *Apply migrations* step | First run. Later runs apply only new files in `migrations/`. D1 also gets a `d1_migrations` table to track them. |
+| Worker | CI, *Deploy* step (`wrangler deploy`) | First run creates it, bound to the database as `env.DB`. Every later push updates it. |
+
+The Worker code itself creates nothing: at runtime it only inserts rows.
+
+## Naming, renaming and custom domains
+
+Two names matter, and they have different audiences:
+
+- **Worker name** (`name` in `wrangler.toml`) becomes the public hostname,
+  `<name>.<your-subdomain>.workers.dev`. It ends up in the page source of every
+  page that loads the pixel, so keep it neutral (`assets`, `img`, `static`). A
+  descriptive name tells a phishing kit exactly what to strip.
+- **Database name** (`aitm-canary-worker`) is only visible to you, so it can be
+  descriptive.
+
+**Renaming the Worker.** Change `name` in `wrangler.toml` and push. Cloudflare
+treats it as a new Worker: CI deploys it under the new name, bound to the same
+database, so no data is lost. The old Worker is not removed; delete it in the
+dashboard, and update any page that embeds the old URL.
+
+**Renaming the database.** D1 databases cannot be renamed. Create a new one,
+update the `D1_DATABASE_ID` secret, and change the name in all three places
+that use it: `database_name` in `wrangler.toml`, the `db:*` scripts in
+`package.json`, and the migration command in `.github/workflows/deploy.yml`.
+Existing rows stay in the old database unless you export and import them.
+
+**Using a custom domain.** If the domain's DNS is on Cloudflare, open the
+Worker in the dashboard → **Settings → Domains & Routes → Add → Custom
+domain** (for example `assets.example.com`); Cloudflare creates the DNS record
+and certificate. You can then disable the `workers.dev` route on the same page,
+which also stops your account subdomain appearing in URLs.
+
+Dashboard changes are not permanent on their own: `wrangler deploy` applies
+what `wrangler.toml` says, and with no routes configured it defaults to
+re-enabling `workers.dev` on the next push. To keep the dashboard setup, add
+`workers_dev = false` to `wrangler.toml`, or declare the domain there:
+
+```toml
+workers_dev = false
+routes = [{ pattern = "assets.example.com", custom_domain = true }]
+```
+
+Committing a real hostname ties the repo to your site; if that matters, inject
+it in CI from a secret, the same way as `D1_DATABASE_ID`.
+
+**Same domain or a different one?** This is a detection trade-off, not just a
+cosmetic one. AiTM kits proxy the target's own hostnames and rewrite headers
+back to the real domain. A canary on a subdomain of the site it protects can be
+pulled into the proxy: the request then comes from the kit's server (attacker
+IP, not victim IP), and the `Referer` may be rewritten to the legitimate origin,
+so the hit looks normal and the canary stays silent. A canary on an unrelated
+domain (such as `workers.dev`) is less likely to be proxied, though it can
+still be stripped. Test both if you are measuring detection.
+
 ## Reading captured hits
 
 The Worker has no read endpoint: every path serves the pixel and logs a row, so
