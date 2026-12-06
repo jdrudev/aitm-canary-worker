@@ -12,10 +12,10 @@ belongs to. It works equally as a view counter or any other edge-logged pixel.
 ## Architecture
 
 ```
-GitHub (source) ──push──▶ CI ──wrangler deploy──▶ Cloudflare edge (runs the Worker)
-                                                        │ on each request
-                                                        ▼
-                                                   D1 (persistent SQLite)
+GitHub (source) ──manual run──▶ CI ──wrangler deploy──▶ Cloudflare edge (runs the Worker)
+                                                              │ on each request
+                                                              ▼
+                                                         D1 (persistent SQLite)
 ```
 
 The Worker is stateless and ephemeral; it holds no data. D1 lives on Cloudflare,
@@ -43,21 +43,31 @@ hide hits, never add them: treat it as a volume control, not a security control.
 This is the intended path. Nothing needs to run on your machine: CI applies the
 schema and deploys.
 
-1. **Create the D1 database** in the Cloudflare dashboard (Storage & Databases →
+1. **Use a dedicated Cloudflare account** for the canary, not the one that hosts
+   the site you are protecting. Workers and D1 token permissions apply to a
+   whole account, so a dedicated account limits a leaked CI token to the canary.
+   It also keeps the canary unlinked from your main site, and lets you pick a
+   neutral `workers.dev` subdomain: the default is usually derived from your
+   account name, and it appears in the public pixel URL. Choose the subdomain
+   the first time you open Workers & Pages in the new account.
+2. **Create the D1 database** in the Cloudflare dashboard (Storage & Databases →
    D1 → Create), named `aitm-canary-worker`, and copy its database id. (With
    Node available, `npx wrangler d1 create aitm-canary-worker` does the same.)
-2. **Create an API token** scoped to **Account › Workers Scripts: Edit** and
-   **Account › D1: Edit** only, never a global key. Note your account id from
-   the dashboard.
-3. **Add them to the GitHub repo** (Settings → Secrets and variables → Actions):
+3. **Create an API token** scoped to **Account › Workers Scripts: Edit** and
+   **Account › D1: Edit** only, never a global key, and limited to the
+   dedicated account under Account Resources. Note its account id from the
+   dashboard.
+4. **Add them to the GitHub repo** (Settings → Secrets and variables → Actions):
    - Secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and `D1_DATABASE_ID`
-     (the id from step 1). CI writes the id into
+     (the id from step 2). CI writes the id into
      `wrangler.toml` in place of the committed placeholder, and fails early if
      it is unset. As a secret it is masked in the public run logs. Keep the
      placeholder committed.
-4. **Push to `main`**, or run the workflow manually. `.github/workflows/deploy.yml`
-   applies any pending migrations to the remote database, then deploys.
-5. **Check it works**: request `https://<name>.<your-subdomain>.workers.dev/test.gif`,
+5. **Run the workflow**: Actions → *Deploy Worker* → **Run workflow**. It runs
+   only when started by hand, never on push, so commits and README edits do
+   not redeploy. `.github/workflows/deploy.yml` applies any pending migrations
+   to the remote database, then deploys.
+6. **Check it works**: request `https://<name>.<your-subdomain>.workers.dev/test.gif`,
    where `<name>` is the `name` in `wrangler.toml`, then read the `hits` table
    (below).
 
@@ -65,10 +75,10 @@ schema and deploys.
 
 | Thing | Created by | When |
 |---|---|---|
-| D1 database | You, in the dashboard (setup step 1) | Once, before the first run. The migration step fails if it is missing. |
-| `workers.dev` subdomain | You, once per Cloudflare account | Before the first deploy, if the account has never used Workers. Opening **Workers & Pages** in the dashboard prompts for it; CI cannot answer the prompt. |
+| D1 database | You, in the dashboard (setup step 2) | Once, before the first run. The migration step fails if it is missing. |
+| `workers.dev` subdomain | You, once per Cloudflare account (setup step 1) | Before the first deploy, if the account has never used Workers. Opening **Workers & Pages** in the dashboard prompts for it; CI cannot answer the prompt. |
 | `hits` table | CI, *Apply migrations* step | First run. Later runs apply only new files in `migrations/`. D1 also gets a `d1_migrations` table to track them. |
-| Worker | CI, *Deploy* step (`wrangler deploy`) | First run creates it, bound to the database as `env.DB`. Every later push updates it. |
+| Worker | CI, *Deploy* step (`wrangler deploy`) | First run creates it, bound to the database as `env.DB`. Every later run updates it. |
 
 The Worker code itself creates nothing: at runtime it only inserts rows.
 
@@ -83,7 +93,7 @@ Two names matter, and they have different audiences:
 - **Database name** (`aitm-canary-worker`) is only visible to you, so it can be
   descriptive.
 
-**Renaming the Worker.** Change `name` in `wrangler.toml` and push. Cloudflare
+**Renaming the Worker.** Change `name` in `wrangler.toml`, push, and run the workflow. Cloudflare
 treats it as a new Worker: CI deploys it under the new name, bound to the same
 database, so no data is lost. The old Worker is not removed; delete it in the
 dashboard, and update any page that embeds the old URL.
@@ -102,7 +112,7 @@ which also stops your account subdomain appearing in URLs.
 
 Dashboard changes are not permanent on their own: `wrangler deploy` applies
 what `wrangler.toml` says, and with no routes configured it defaults to
-re-enabling `workers.dev` on the next push. To keep the dashboard setup, add
+re-enabling `workers.dev` on the next deploy. To keep the dashboard setup, add
 `workers_dev = false` to `wrangler.toml`, or declare the domain there:
 
 ```toml

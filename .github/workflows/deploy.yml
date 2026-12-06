@@ -1,8 +1,7 @@
 name: Deploy Worker
 
+# Manual only: run from Actions → Deploy Worker → Run workflow. Pushes never deploy.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 jobs:
