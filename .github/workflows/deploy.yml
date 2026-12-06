@@ -1,0 +1,40 @@
+name: Deploy Worker
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm install
+      # wrangler.toml carries a placeholder; inject the real D1 id from a
+      # repository variable so it never needs to be committed.
+      - name: Set D1 database id
+        env:
+          D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
+        run: |
+          if [ -z "$D1_DATABASE_ID" ]; then
+            echo "::error::Repository variable D1_DATABASE_ID is not set"
+            exit 1
+          fi
+          sed -i "s/SET_BY_CI_FROM_VARS_D1_DATABASE_ID/$D1_DATABASE_ID/" wrangler.toml
+          grep -q "database_id = \"$D1_DATABASE_ID\"" wrangler.toml
+      # Apply any pending D1 migrations to the remote database, then deploy.
+      - name: Apply migrations (remote)
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: d1 migrations apply aitm-canary-worker --remote
+      - name: Deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

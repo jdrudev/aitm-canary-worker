@@ -1,0 +1,17 @@
+{
+  "name": "aitm-canary-worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cloudflare Worker + D1 that logs observable request fields and serves a 1x1 pixel.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:create": "wrangler d1 create aitm-canary-worker",
+    "db:migrate": "wrangler d1 migrations apply aitm-canary-worker",
+    "db:migrate:remote": "wrangler d1 migrations apply aitm-canary-worker --remote",
+    "tail": "wrangler tail"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

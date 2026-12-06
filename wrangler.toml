@@ -1,0 +1,28 @@
+# Reusable Cloudflare Worker config. Copy this repo, change `name` and the D1
+# database details, and deploy. See README.md for the full setup sequence.
+
+# Deployed Worker name: it becomes the public hostname (<name>.<subdomain>.workers.dev),
+# so keep it neutral. A descriptive name here tells a phishing kit what to strip.
+name = "assets"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# D1 binding: connects an external, persistent SQLite database to `env.DB` in
+# code. Create the database first (`wrangler d1 create aitm-canary-worker`). Leave the
+# placeholder id committed: CI replaces it with the D1_DATABASE_ID repository
+# variable at deploy time. For a deploy from your own machine, put the real id
+# here temporarily, and don't commit it. The Worker does NOT create the database
+# or the table.
+[[d1_databases]]
+binding = "DB"
+database_name = "aitm-canary-worker"
+database_id = "SET_BY_CI_FROM_VARS_D1_DATABASE_ID"
+
+# Origins whose page loads are expected (your own site) and are not logged.
+# Comma-separated, scheme included, no path: "https://example.com,https://www.example.com".
+# Empty means log everything.
+[vars]
+IGNORE_ORIGINS = ""
+
+[observability]
+enabled = true
